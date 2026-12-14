@@ -1,0 +1,421 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  ATENDENTE
+  ANALISTA
+  FINANCEIRO
+}
+
+enum Sex {
+  M
+  F
+  I
+}
+
+enum CouncilType {
+  CRM
+  CRO
+  CRN
+  CRF
+  CRBM
+  CRBIO
+  COREN
+  OUTRO
+}
+
+enum ValueType {
+  NUMERIC
+  TEXT
+}
+
+enum BudgetStatus {
+  OPEN
+  CONVERTED
+  CANCELLED
+}
+
+enum OrderStatus {
+  AWAITING_COLLECTION
+  COLLECTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ItemStatus {
+  PENDING
+  COLLECTED
+  RESULTED
+  RELEASED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  PIX
+  DEBIT_CARD
+  CREDIT_CARD
+  BANK_SLIP
+  OTHER
+}
+
+enum SampleStatus {
+  COLLECTED
+  RECEIVED
+  REJECTED
+}
+
+enum ResultFlag {
+  NORMAL
+  LOW
+  HIGH
+  NA
+}
+
+/// Laboratório (inquilino). Todo dado de negócio carrega tenantId.
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  cnpj      String?
+  slug      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users     User[]
+}
+
+model User {
+  id            String       @id @default(uuid())
+  tenantId      String? // nulo = SUPER_ADMIN
+  tenant        Tenant?      @relation(fields: [tenantId], references: [id])
+  name          String
+  email         String       @unique
+  passwordHash  String
+  role          Role
+  active        Boolean      @default(true)
+  /// Registro profissional (obrigatório para liberar laudos)
+  councilType   CouncilType?
+  councilNumber String?
+  councilState  String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([tenantId])
+}
+
+model Patient {
+  id            String    @id @default(uuid())
+  tenantId      String
+  name          String
+  cpf           String?
+  sex           Sex?
+  birthDate     DateTime? @db.Date
+  phone         String?
+  email         String?
+  zipCode       String?
+  street        String?
+  number        String?
+  district      String?
+  city          String?
+  state         String?
+  lgpdConsentAt DateTime?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  orders        Order[]
+  budgets       Budget[]
+
+  @@unique([tenantId, cpf])
+  @@index([tenantId, name])
+}
+
+/// Médico/dentista solicitante
+model Requester {
+  id            String      @id @default(uuid())
+  tenantId      String
+  name          String
+  councilType   CouncilType
+  councilNumber String
+  councilState  String
+  specialty     String?
+  phone         String?
+  email         String?
+  active        Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  orders        Order[]
+  budgets       Budget[]
+
+  @@unique([tenantId, councilType, councilNumber, councilState])
+  @@index([tenantId, name])
+}
+
+model Material {
+  id       String   @id @default(uuid())
+  tenantId String
+  name     String
+  active   Boolean  @default(true)
+  exams    Exam[]
+  samples  Sample[]
+
+  @@unique([tenantId, name])
+}
+
+model Exam {
+  id             String           @id @default(uuid())
+  tenantId       String
+  code           String
+  name           String
+  materialId     String?
+  material       Material?        @relation(fields: [materialId], references: [id])
+  preparation    String?
+  deadlineDays   Int              @default(1)
+  basePrice      Decimal          @db.Decimal(10, 2)
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  analytes       ExamAnalyte[]
+  insurancePrices InsurancePrice[]
+  budgetItems    BudgetItem[]
+  orderItems     OrderItem[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, name])
+}
+
+/// Campo de resultado de um exame (ex.: Hemoglobina, Leucócitos)
+model ExamAnalyte {
+  id        String           @id @default(uuid())
+  tenantId  String
+  examId    String
+  exam      Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  name      String
+  unit      String?
+  valueType ValueType        @default(NUMERIC)
+  position  Int              @default(0)
+  ranges    ReferenceRange[]
+  results   Result[]
+
+  @@index([examId])
+}
+
+/// Valor de referência por sexo/faixa etária
+model ReferenceRange {
+  id          String      @id @default(uuid())
+  tenantId    String
+  analyteId   String
+  analyte     ExamAnalyte @relation(fields: [analyteId], references: [id], onDelete: Cascade)
+  sex         Sex?
+  ageMinYears Int?
+  ageMaxYears Int?
+  min         Decimal?    @db.Decimal(14, 4)
+  max         Decimal?    @db.Decimal(14, 4)
+  text        String?
+
+  @@index([analyteId])
+}
+
+model HealthInsurance {
+  id        String           @id @default(uuid())
+  tenantId  String
+  name      String
+  ansCode   String?
+  active    Boolean          @default(true)
+  prices    InsurancePrice[]
+  budgets   Budget[]
+  orders    Order[]
+
+  @@unique([tenantId, name])
+}
+
+model InsurancePrice {
+  id                String          @id @default(uuid())
+  tenantId          String
+  healthInsuranceId String
+  healthInsurance   HealthInsurance @relation(fields: [healthInsuranceId], references: [id], onDelete: Cascade)
+  examId            String
+  exam              Exam            @relation(fields: [examId], references: [id])
+  price             Decimal         @db.Decimal(10, 2)
+
+  @@unique([healthInsuranceId, examId])
+}
+
+model Budget {
+  id                String           @id @default(uuid())
+  tenantId          String
+  number            Int
+  patientId         String
+  patient           Patient          @relation(fields: [patientId], references: [id])
+  requesterId       String?
+  requester         Requester?       @relation(fields: [requesterId], references: [id])
+  healthInsuranceId String?
+  healthInsurance   HealthInsurance? @relation(fields: [healthInsuranceId], references: [id])
+  status            BudgetStatus     @default(OPEN)
+  subtotal          Decimal          @db.Decimal(10, 2)
+  discount          Decimal          @default(0) @db.Decimal(10, 2)
+  total             Decimal          @db.Decimal(10, 2)
+  notes             String?
+  validUntil        DateTime?        @db.Date
+  cancelReason      String?
+  orderId           String?          @unique
+  createdById       String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  items             BudgetItem[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+}
+
+model BudgetItem {
+  id       String  @id @default(uuid())
+  tenantId String
+  budgetId String
+  budget   Budget  @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  examId   String
+  exam     Exam    @relation(fields: [examId], references: [id])
+  price    Decimal @db.Decimal(10, 2)
+}
+
+model Order {
+  id                String           @id @default(uuid())
+  tenantId          String
+  number            Int
+  patientId         String
+  patient           Patient          @relation(fields: [patientId], references: [id])
+  requesterId       String?
+  requester         Requester?       @relation(fields: [requesterId], references: [id])
+  healthInsuranceId String?
+  healthInsurance   HealthInsurance? @relation(fields: [healthInsuranceId], references: [id])
+  status            OrderStatus      @default(AWAITING_COLLECTION)
+  subtotal          Decimal          @db.Decimal(10, 2)
+  discount          Decimal          @default(0) @db.Decimal(10, 2)
+  total             Decimal          @db.Decimal(10, 2)
+  notes             String?
+  cancelReason      String?
+  budgetId          String?
+  createdById       String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  items             OrderItem[]
+  payments          Payment[]
+  samples           Sample[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+}
+
+model OrderItem {
+  id           String     @id @default(uuid())
+  tenantId     String
+  orderId      String
+  order        Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  examId       String
+  exam         Exam       @relation(fields: [examId], references: [id])
+  price        Decimal    @db.Decimal(10, 2)
+  status       ItemStatus @default(PENDING)
+  sampleId     String?
+  sample       Sample?    @relation(fields: [sampleId], references: [id])
+  releasedAt   DateTime?
+  releasedById String?
+  results      Result[]
+  reports      Report[]
+
+  @@index([tenantId, status])
+  @@index([orderId])
+}
+
+model Payment {
+  id           String        @id @default(uuid())
+  tenantId     String
+  orderId      String
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  method       PaymentMethod
+  amount       Decimal       @db.Decimal(10, 2)
+  paidAt       DateTime      @default(now())
+  receivedById String
+
+  @@index([tenantId, paidAt])
+}
+
+model Sample {
+  id              String       @id @default(uuid())
+  tenantId        String
+  orderId         String
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  materialId      String?
+  material        Material?    @relation(fields: [materialId], references: [id])
+  barcode         String
+  status          SampleStatus @default(COLLECTED)
+  collectedAt     DateTime     @default(now())
+  collectedById   String
+  rejectionReason String?
+  items           OrderItem[]
+
+  @@unique([tenantId, barcode])
+}
+
+model Result {
+  id           String      @id @default(uuid())
+  tenantId     String
+  orderItemId  String
+  orderItem    OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  analyteId    String
+  analyte      ExamAnalyte @relation(fields: [analyteId], references: [id])
+  value        String
+  numericValue Decimal?    @db.Decimal(14, 4)
+  flag         ResultFlag  @default(NA)
+  enteredById  String
+  enteredAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@unique([orderItemId, analyteId])
+}
+
+/// Laudo liberado. Imutável: retificação gera nova versão.
+model Report {
+  id           String    @id @default(uuid())
+  tenantId     String
+  orderItemId  String
+  orderItem    OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  version      Int
+  content      Json
+  releasedById String
+  releasedAt   DateTime  @default(now())
+
+  @@unique([orderItemId, version])
+}
+
+/// Trilha de auditoria (somente inserção)
+model AuditLog {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([entity, entityId])
+}
+
+model Counter {
+  tenantId String
+  key      String
+  value    Int
+
+  @@id([tenantId, key])
+}

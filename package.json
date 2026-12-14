@@ -1,0 +1,19 @@
+{
+  "name": "rm-lab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "RM Lab - sistema de gestão para laboratórios de análises clínicas (multi-tenant)",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "db:up": "docker compose up -d db",
+    "db:migrate": "npm run prisma:migrate -w @rmlab/api -- --name init",
+    "db:deploy": "npm run prisma:deploy -w @rmlab/api",
+    "db:seed": "npm run seed -w @rmlab/api",
+    "dev:api": "npm run dev -w @rmlab/api",
+    "dev:web": "npm run dev -w @rmlab/web",
+    "typecheck": "npm run typecheck -w @rmlab/api && npm run typecheck -w @rmlab/web",
+    "test": "npm run test -w @rmlab/api",
+    "build": "npm run build -w @rmlab/api && npm run build -w @rmlab/web"
+  },
+  "engines": { "node": ">=20" }
+}
